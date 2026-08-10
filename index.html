@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>For You</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --sky-light: #bfe8f5;
+    --sky-mid: #8fd1e8;
+    --sky-deep: #6cbde0;
+    --outline: #1b2a4a;
+    --paper: #fdf6e3;
+    --paper-shadow: #e3d5ad;
+    --pink: #ff6f9c;
+    --pink-dark: #c94f74;
+    --white: #ffffff;
+    --text: #1b2a4a;
+  }
+
+  *{ box-sizing: border-box; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+  html, body{ margin:0; padding:0; width:100%; height:100%; }
+
+  /* the sky sits on its own fixed layer so it never scrolls or stretches */
+  .sky-bg{
+    position: fixed;
+    inset: 0;
+    background:
+      linear-gradient(180deg, var(--sky-light) 0%, var(--sky-light) 55%, var(--sky-mid) 55%, var(--sky-mid) 78%, var(--sky-deep) 78%, var(--sky-deep) 100%);
+    z-index: -2;
+  }
+
+  body{
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'VT323', monospace;
+    position: relative;
+    overflow-x: hidden;
+    image-rendering: auto;
+  }
+
+  /* scanline overlay for the crt/8-bit feel */
+  body::after{
+    content:'';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(27,42,74,0.05) 0px,
+      rgba(27,42,74,0.05) 1px,
+      transparent 2px,
+      transparent 4px
+    );
+    z-index: 50;
+  }
+
+  /* static pixel clouds, evenly spaced across the sky */
+  .cloud{
+    position: fixed;
+    top: var(--y, 12%);
+    left: var(--x, 12%);
+    width: 90px;
+    height: 34px;
+    background: var(--white);
+    box-shadow:
+      12px -10px 0 0 var(--white),
+      28px -10px 0 0 var(--white),
+      12px -18px 0 0 var(--white),
+      44px 0 0 0 var(--white);
+    opacity: 0.9;
+    transform: scale(var(--s, 1));
+    transform-origin: top left;
+    z-index: 0;
+  }
+
+  .stage{
+    position: relative;
+    width: min(92vw, 480px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 2;
+    padding: 2rem 0;
+  }
+
+  .prompt{
+    font-family: 'Press Start 2P', monospace;
+    font-size: 0.7rem;
+    line-height: 1.8;
+    color: var(--outline);
+    text-align: center;
+    margin-bottom: 1.6rem;
+    text-shadow: 2px 2px 0 var(--white);
+    transition: opacity 0.3s steps(2);
+  }
+  .stage.opened .prompt{ opacity: 0; height: 0; margin: 0; overflow: hidden; }
+
+  /* ---------- ENVELOPE ---------- */
+  .envelope{
+    position: relative;
+    width: 300px;
+    height: 200px;
+    perspective: 900px;
+    transition: opacity 0.4s steps(3) 0.5s, transform 0.4s steps(3) 0.5s;
+  }
+
+  .stage.opened .envelope{
+    opacity: 0;
+    transform: translateY(24px) scale(0.9);
+    pointer-events: none;
+  }
+
+  .env-body{
+    position: absolute;
+    inset: 0;
+    background: var(--paper);
+    border: 4px solid var(--outline);
+    box-shadow: 6px 6px 0 var(--outline);
+    pointer-events: none;
+  }
+
+  .env-body::before{
+    content:'';
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to bottom right, transparent 49.3%, var(--outline) 49.3%, var(--outline) 50.7%, transparent 50.7%),
+      linear-gradient(to bottom left, transparent 49.3%, var(--outline) 49.3%, var(--outline) 50.7%, transparent 50.7%);
+    opacity: 0.35;
+  }
+
+  .env-flap{
+    position: absolute;
+    top: -4px; left: -4px;
+    width: calc(100% + 8px);
+    height: 122px;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    background: var(--paper-shadow);
+    border-top: 4px solid var(--outline);
+    transform-origin: top center;
+    transform: rotateX(0deg);
+    transition: transform 0.5s steps(5);
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .stage.opened .env-flap{ transform: rotateX(178deg); }
+
+  .seal{
+    position: absolute;
+    top: 66px;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 68px;
+    height: 60px;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    z-index: 20;
+    padding: 0;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.3s steps(3), opacity 0.3s steps(3);
+  }
+
+  .seal svg{ width: 44px; height: 38px; filter: drop-shadow(2px 2px 0 var(--outline)); pointer-events: none; }
+  .seal:hover{ transform: translate(-50%, -50%) scale(1.12); }
+  .seal:focus-visible{ outline: 2px dashed var(--outline); outline-offset: 4px; }
+
+  .stage.opened .seal{
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.8);
+    pointer-events: none;
+  }
+
+  /* ---------- LETTER ---------- */
+  .letter-wrap{
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: fit-content;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.5);
+    transition: opacity 0.4s steps(4) 0.55s, transform 0.5s steps(6) 0.55s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .stage.opened .letter-wrap{
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+    pointer-events: auto;
+  }
+
+  .letter-flipper-outer{
+    perspective: 1400px;
+  }
+
+  .letter-flipper{
+    position: relative;
+    width: min(88vw, calc(74vh * 0.641), 340px);
+    aspect-ratio: 1464 / 2284;
+    transform-style: preserve-3d;
+    transition: transform 0.7s steps(6);
+  }
+
+  .letter-wrap.flipped .letter-flipper{ transform: rotateY(180deg); }
+
+  .letter-face{
+    position: absolute;
+    inset: 0;
+    backface-visibility: hidden;
+    background: var(--paper);
+    border: 4px solid var(--outline);
+    box-shadow: 6px 6px 0 var(--outline);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .letter-face.back{ transform: rotateY(180deg); }
+
+  .letter-face img{
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: var(--paper);
+  }
+
+  .flip-btn{
+    margin-top: 0.9rem;
+    font-family: 'Press Start 2P', monospace;
+    font-size: 0.65rem;
+    color: var(--outline);
+    background: var(--pink);
+    border: 3px solid var(--outline);
+    box-shadow: 4px 4px 0 var(--outline);
+    padding: 0.65rem 1rem;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.3s steps(2) 1.2s, transform 0.15s steps(2), box-shadow 0.15s steps(2);
+  }
+  .stage.opened .flip-btn{ opacity: 1; }
+
+  .flip-btn:hover{ transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--outline); }
+  .flip-btn:active{ transform: translate(4px, 4px); box-shadow: 0 0 0 var(--outline); }
+  .flip-btn:focus-visible{ outline: 2px dashed var(--outline); outline-offset: 4px; }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+<div class="sky-bg"></div>
+
+<!-- pixel clouds, scattered naturally but balanced left/right -->
+<div class="cloud" style="--y:7%;  --x:3%;  --s:0.7;"></div>
+<div class="cloud" style="--y:15%; --x:22%; --s:0.55;"></div>
+<div class="cloud" style="--y:4%;  --x:38%; --s:0.9;"></div>
+<div class="cloud" style="--y:11%; --x:68%; --s:0.75;"></div>
+<div class="cloud" style="--y:3%;  --x:88%; --s:0.6;"></div>
+<div class="cloud" style="--y:30%; --x:8%;  --s:1.05;"></div>
+<div class="cloud" style="--y:37%; --x:90%; --s:0.85;"></div>
+<div class="cloud" style="--y:58%; --x:2%;  --s:0.65;"></div>
+<div class="cloud" style="--y:67%; --x:20%; --s:0.9;"></div>
+<div class="cloud" style="--y:61%; --x:83%; --s:1.0;"></div>
+<div class="cloud" style="--y:70%; --x:60%; --s:0.55;"></div>
+
+<div class="stage" id="stage">
+  <p class="prompt">PRESS THE HEART<br>TO OPEN</p>
+
+  <div class="envelope">
+    <div class="env-body"></div>
+    <div class="env-flap"></div>
+    <button class="seal" id="sealBtn" aria-label="Open the letter">
+      <svg viewBox="0 0 56 48" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+        <rect x="8"  y="0"  width="8" height="8" fill="#ff6f9c"/>
+        <rect x="16" y="0"  width="8" height="8" fill="#ff6f9c"/>
+        <rect x="32" y="0"  width="8" height="8" fill="#ff6f9c"/>
+        <rect x="40" y="0"  width="8" height="8" fill="#ff6f9c"/>
+        <rect x="0"  y="8"  width="56" height="8" fill="#ff6f9c"/>
+        <rect x="0"  y="16" width="56" height="8" fill="#ff6f9c"/>
+        <rect x="8"  y="24" width="40" height="8" fill="#ff6f9c"/>
+        <rect x="16" y="32" width="24" height="8" fill="#ff6f9c"/>
+        <rect x="24" y="40" width="8"  height="8" fill="#ff6f9c"/>
+      </svg>
+    </button>
+  </div>
+
+  <div class="letter-wrap" id="letterWrap">
+    <div class="letter-flipper-outer">
+      <div class="letter-flipper">
+        <!-- Replace with the scan of your handwritten letter -->
+        <div class="letter-face front"><img src="letter.jpg" alt="A handwritten letter"></div>
+        <!-- Replace with whatever you want on the back -->
+        <div class="letter-face back"><img src="letter-back.jpg" alt="The back of the letter"></div>
+      </div>
+    </div>
+    <button class="flip-btn" id="flipBtn">TURN OVER &gt;</button>
+  </div>
+</div>
+
+<!-- Replace with your mp3 file -->
+<audio id="song" src="song.mp3" preload="auto"></audio>
+
+<script>
+  const stage = document.getElementById('stage');
+  const sealBtn = document.getElementById('sealBtn');
+  const flipBtn = document.getElementById('flipBtn');
+  const letterWrap = document.getElementById('letterWrap');
+  const song = document.getElementById('song');
+
+  function openLetter(){
+    if (stage.classList.contains('opened')) return;
+    stage.classList.add('opened');
+    try{
+      const p = song.play();
+      if (p && typeof p.catch === 'function'){
+        p.catch(() => { /* browser blocked autoplay without direct gesture, or file not found yet */ });
+      }
+    } catch(err) { /* ignore, envelope still opens */ }
+  }
+
+  sealBtn.addEventListener('click', openLetter);
+  sealBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLetter(); }
+  });
+  // fallback: clicking anywhere on the envelope opens it too, in case the
+  // heart's hit area is ever covered by something else
+  document.querySelector('.envelope').addEventListener('click', openLetter);
+
+  flipBtn.addEventListener('click', () => {
+    const flipped = letterWrap.classList.toggle('flipped');
+    flipBtn.textContent = flipped ? '< TURN BACK' : 'TURN OVER >';
+  });
+</script>
+
+</body>
+</html>
